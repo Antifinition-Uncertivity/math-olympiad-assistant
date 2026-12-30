@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>数鲸助手 · 分级提示与原创命题</title>
+  <meta name="description" content="面向数学竞赛生的 AI 助手：分级提示、真题检索、原创命题。">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="stylesheet" href="vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="vendor/katex/katex.min.js"></script>
+  <script defer src="vendor/katex/contrib/auto-render.min.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="hero">
+    <div class="container hero-inner">
+      <div class="brand">
+        <img class="brand-logo" src="assets/logo.png" alt="数鲸助手图标" width="52" height="52">
+        <div>
+          <h1>数鲸助手</h1>
+          <p class="brand-sub">分级提示 · 真题检索 · 原创命题</p>
+        </div>
+      </div>
+      <div class="hero-tools">
+        <span class="status-pill" id="status-pill"><span class="dot"></span><span id="status-text">连接中…</span></span>
+        <details class="settings">
+          <summary>设置</summary>
+          <div class="settings-panel">
+            <label class="field">
+              <span>你的 DeepSeek API Key</span>
+              <input id="api-key-input" type="password" autocomplete="off" spellcheck="false" placeholder="sk-...">
+            </label>
+            <div class="key-actions">
+              <button class="btn primary" id="save-key-btn" type="button">保存 Key</button>
+              <button class="btn ghost danger" id="clear-key-btn" type="button">清除</button>
+            </div>
+            <p class="settings-tip">Key 只保存在当前浏览器，不会写入项目文件；填写后优先于 .env 中的 Key。</p>
+            <div class="divider settings-divider"></div>
+            <label class="field">
+              <span>模型</span>
+              <select id="model-select"></select>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="thinking-toggle" checked>
+              <span>深度思考（更准，但更慢）</span>
+            </label>
+            <p class="settings-tip">图片题会自动使用支持视觉的 DeepSeek Flash 模型。</p>
+          </div>
+        </details>
+      </div>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="banner hidden" id="key-banner"></div>
+  </div>
+
+  <nav class="container tabs" role="tablist" aria-label="功能切换">
+    <button class="tab active" role="tab" data-panel="panel-hint" aria-selected="true">📚 分级提示</button>
+    <button class="tab" role="tab" data-panel="panel-bank" aria-selected="false">🔎 检索与原创</button>
+    <button class="tab" role="tab" data-panel="panel-keywords" aria-selected="false">📖 关键词表</button>
+  </nav>
+
+  <main class="container">
+    <section class="tab-panel active" id="panel-hint">
+      <div class="card">
+        <div class="card-head">
+          <h2>输入题目</h2>
+          <span class="muted">文字 / 图片均可</span>
+        </div>
+        <textarea id="hint-text" rows="6" placeholder="在这里输入题目文字，支持 LaTeX。也可以只上传题目图片。"></textarea>
+        <div class="upload-row">
+          <label class="btn ghost file-btn">
+            <span>上传题目图片</span>
+            <input type="file" id="hint-image" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+          </label>
+          <button class="btn ghost" id="transcribe-btn" type="button" disabled>识别图片文字</button>
+          <button class="btn ghost danger" id="clear-image-btn" type="button" hidden>移除图片</button>
+          <span class="file-name" id="image-name"></span>
+        </div>
+        <div class="image-preview hidden" id="image-preview">
+          <img id="image-preview-img" alt="题目图片预览">
+        </div>
+        <div class="divider"></div>
+        <div class="hint-actions">
+          <button class="btn hint-btn theorem" data-kind="theorem" type="button">
+            <span class="hint-label">提示用到的定理</span>
+            <span class="hint-seq" id="seq-theorem">第 1 次</span>
+          </button>
+          <button class="btn hint-btn idea" data-kind="idea" type="button">
+            <span class="hint-label">提示思路</span>
+            <span class="hint-seq" id="seq-idea">第 1 次</span>
+          </button>
+          <button class="btn hint-btn answer" data-kind="answer" type="button">
+            <span class="hint-label">提示答案</span>
+            <span class="hint-seq" id="seq-answer">第 1 次</span>
+          </button>
+        </div>
+        <p class="footnote">同一个按钮可以反复点击：每次都会在已有提示的基础上给出新内容，不会重复。题目修改后，再点提示时会自动清空旧提示。</p>
+      </div>
+
+      <div class="output" id="hint-output">
+        <div class="empty" id="hint-empty">
+          <div class="empty-icon">✍️</div>
+          <p>选一个提示层级开始吧。建议先拿「用到的定理」，再要「思路」，最后才看「答案」。</p>
+        </div>
+      </div>
+      <div class="row-end">
+        <button class="btn ghost danger" id="clear-problem-btn" type="button">清空本题与全部提示</button>
+      </div>
+    </section>
+
+    <section class="tab-panel" id="panel-bank">
+      <div class="card">
+        <div class="card-head">
+          <h2>关键词</h2>
+          <span class="muted" id="bank-stat">题库加载中…</span>
+        </div>
+        <p class="footnote top-note">输入定理（最多 3 个）和数学思想（最多 2 个），程序会从题库中挑选相关度较高的题目；也可以让 AI 根据这些关键词原创一道题。</p>
+        <div class="kw-grid">
+          <div class="kw-col">
+            <h3>定理</h3>
+            <input class="kw theorem-kw" maxlength="60" list="theorem-options" placeholder="定理 1（如：数学归纳法）">
+            <input class="kw theorem-kw" maxlength="60" list="theorem-options" placeholder="定理 2（可选）">
+            <input class="kw theorem-kw" maxlength="60" list="theorem-options" placeholder="定理 3（可选）">
+          </div>
+          <div class="kw-col">
+            <h3>数学思想</h3>
+            <input class="kw idea-kw" maxlength="60" list="idea-options" placeholder="思想 1（如：反证法）">
+            <input class="kw idea-kw" maxlength="60" list="idea-options" placeholder="思想 2（可选）">
+          </div>
+        </div>
+        <div class="divider"></div>
+        <div class="bank-actions">
+          <div class="action-group">
+            <label class="select-label">检索数量
+              <select id="top-k">
+                <option value="3">3 道</option>
+                <option value="5" selected>5 道</option>
+                <option value="8">8 道</option>
+                <option value="10">10 道</option>
+              </select>
+            </label>
+            <button class="btn primary" id="search-btn" type="button">检索真题</button>
+          </div>
+          <div class="action-group">
+            <label class="select-label">原创难度
+              <select id="difficulty-select">
+                <option value="联赛简单">联赛简单</option>
+                <option value="联赛中等" selected>联赛中等</option>
+                <option value="联赛压轴">联赛压轴</option>
+                <option value="CMO简单">CMO简单</option>
+                <option value="CMO中等">CMO中等</option>
+                <option value="CMO压轴">CMO压轴</option>
+                <option value="CTST中等">CTST中等</option>
+                <option value="CTST压轴">CTST压轴</option>
+                <option value="__custom__">自定义…</option>
+              </select>
+            </label>
+            <input class="custom-difficulty hidden" id="custom-difficulty" maxlength="80" placeholder="输入难度要求">
+            <button class="btn accent" id="original-btn" type="button">生成原创题</button>
+          </div>
+        </div>
+        <p class="footnote">「原创题」由 AI 根据关键词和难度生成，并非题库中的真题；生成后请自行验算。</p>
+      </div>
+
+      <div class="output" id="bank-output">
+        <div class="empty" id="bank-empty">
+          <div class="empty-icon">📖</div>
+          <p>输入关键词后，可以检索题库里的真题，或者让 AI 原创一道题。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="tab-panel" id="panel-keywords">
+      <div class="card">
+        <div class="card-head">
+          <h2>定理与思想方法</h2>
+          <span class="muted" id="keyword-stat">加载中…</span>
+        </div>
+        <p class="footnote top-note">这里是你整理的定理与思想方法词表。分级提示会参考这些标准名称；在「检索与原创」输入关键词时也会自动补全。点击「填入」可以直接放进关键词输入框。</p>
+        <div class="kw-toolbar">
+          <input id="keyword-search" class="kw-search" type="search" placeholder="搜索中文或英文名称…">
+          <label class="select-label">类型
+            <select id="keyword-type">
+              <option value="">全部</option>
+              <option value="method">思想方法</option>
+              <option value="theorem">著名定理</option>
+            </select>
+          </label>
+          <label class="select-label">分类
+            <select id="keyword-category">
+              <option value="">全部分类</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div id="keyword-list" class="keyword-list">
+        <div class="empty">
+          <div class="empty-icon">📚</div>
+          <p>正在加载关键词表…</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer container">
+    <p>数鲸助手 · 本地运行 · 自动调用 DeepSeek API</p>
+    <p class="muted">AI 生成内容可能出错，请自行判断与验算。API Key 只保存在本机 .env 或当前浏览器中。</p>
+  </footer>
+
+  <div class="toast" id="toast" role="status"></div>
+  <datalist id="theorem-options"></datalist>
+  <datalist id="idea-options"></datalist>
+</body>
+</html>
